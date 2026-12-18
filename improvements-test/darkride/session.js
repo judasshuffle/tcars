@@ -13,6 +13,7 @@ function Session(env, catalog, manifest, rootURL, notify) {
 Session.prototype.say=function(message){this.status=message;this.env.print('[TCARS] '+message);this.notify();};
 Session.prototype.asset=function(url,localOnly){
     if(/^https:\/\/raw\.githubusercontent\.com\/judasshuffle\/robotdolly-world-assets\/main\/assets\/texture-repair\//.test(url)){return url;}
+    if(/^atp:\/tcars\/assets\/[a-f0-9]{64}\.collision$/.test(url)){return url;}
     var entry=this.manifest.assets[url];
     if(!entry || !entry.available){return null;}
     // Collision resources must resolve on the domain physics server, not only on this client.

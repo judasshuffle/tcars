@@ -52,11 +52,64 @@
         });
         if (count) { log('Requested removal of ' + count + ' abandoned Classroom pieces.'); }
     }
+    // The headless physics worker cannot fetch GitHub Pages. Install the
+    // content-addressed binary once on this domain, then reuse it for every driver.
+    var streetPath = '/tcars/' + streetCollision;
+    var streetHash = streetCollision.split('/')[1].split('.')[0];
+    var pendingStreet = null;
+    function prepareStreet(index) {
+        if (pendingStreet || session.busy || session.seated) { say('Finish the current action first.'); return; }
+        var token = {}, timer;
+        pendingStreet = token;
+        function active() { return !closed && pendingStreet === token; }
+        function finish(error) {
+            if (!active()) { return; }
+            pendingStreet = null;
+            Script.clearTimeout(timer);
+            if (error) { say('Street not built: ' + error); return; }
+            try {
+                log('Street ATP collision verified: ' + streetHash);
+                session.build(index);
+            } catch (e) { say('Street build failed: ' + e.message); }
+        }
+        timer = Script.setTimeout(function () { finish('ATP timed out; retry Track 2.'); }, 30000);
+        function verify(err, hash) {
+            finish(!err && hash === streetHash ? null : 'ATP verification failed: ' + (err || hash));
+        }
+        function uploaded(err, result) {
+            if (!active()) { return; }
+            if (err || !result || result.hash !== streetHash) { finish(err || 'collision checksum mismatch'); return; }
+            Assets.setMapping(streetPath, streetHash, function (error) {
+                if (!active()) { return; }
+                if (error) { finish(error); return; }
+                Assets.getMapping(streetPath, verify);
+            });
+        }
+        try {
+            Assets.getMapping(streetPath, function (err, hash) {
+                if (!active()) { return; }
+                if (hash) { verify(err, hash); return; }
+                if (!Entities.canWriteAssets()) { finish('A world builder must select Track 2 once to install the road.'); return; }
+                var x = new XMLHttpRequest();
+                requests.push(x);
+                x.open('GET', ROOT + streetCollision, true);
+                x.responseType = 'arraybuffer';
+                x.onreadystatechange = function () {
+                    if (!active() || x.readyState !== 4) { return; }
+                    if (x.status !== 200 || !x.response || x.response.byteLength !== 262332) {
+                        finish('collision download failed: ' + x.status); return;
+                    }
+                    Assets.putAsset({data:x.response}, uploaded);
+                };
+                x.send();
+            });
+        } catch (e) { finish(e.message); }
+    }
     function action(mark) {
         if (!ready || !session) { say('Still loading track data; try again. ' + failed.join('; ')); return; }
         try {
             if (mark.indexOf('CAR_') === 0) {
-                if (!session.track || session.busy) { say('Build a track first and wait for it to finish.'); return; }
+                if (pendingStreet || !session.track || session.busy) { say('Build a track first and wait for it to finish.'); return; }
                 var id = carIds[Number(mark.slice(4)) - 1], carIndex = -1;
                 for (var c = 0; c < catalog.vehicles.length; c++) {
                     if (catalog.vehicles[c].id === id) { carIndex = c; break; }
@@ -77,8 +130,11 @@
                 }
                 if (trackIndex < 0) { throw new Error('Track unavailable: ' + trackIds[n]); }
                 clearAbandonedClassroom();
+                if (trackIds[n] === 'street.json') { prepareStreet(trackIndex); return; }
+                pendingStreet = null;
                 session.build(trackIndex);
             } else if (mark === 'CLEANUP') {
+                pendingStreet = null;
                 session.removeTrack();
                 clearAbandonedClassroom();
                 say('Your TCARS car and track cleaned up. Other players are untouched.');
@@ -137,7 +193,7 @@
         if (connected) { return; }
         try {
             var Catalog = Script.require(ROOT + 'darkride/catalog.js');
-            var Session = Script.require(ROOT + 'darkride/session.js?v=7');
+            var Session = Script.require(ROOT + 'darkride/session.js?v=9');
             var originals = Script.require(ROOT + 'modules/vehicles.js');
             var tracks = Script.require(ROOT + 'modules/tracks.js');
             catalog = Catalog.make(originals, tracks);
@@ -156,7 +212,7 @@
                 remaining--;
                 if (remaining === 0) {
                     ready = failed.length === 0;
-                    say(ready ? 'Console v8 ready: 5 cars, 4 tracks; TRACK 5 reserved.' :
+                    say(ready ? 'Console v9 ready: 5 cars, 4 tracks; TRACK 5 reserved.' :
                         'Some data failed to load: ' + failed.join('; '));
                 }
             }
@@ -164,7 +220,7 @@
                 if (error) { failed.push(error); }
                 else {
                     manifest.assets = data.assets || {};
-                    manifest.assets[streetCollision] = {available:true, path:streetCollision};
+
                 }
                 completed();
             });
@@ -192,7 +248,7 @@
                             if (/\/(streetrtrack|toytrackoct|spacetrack)\.fbx(?:\?|$)/i.test(e.modelURL || '')) {
                                 e.shapeType = 'static-mesh';
                                 if (track.file === 'street.json') {
-                                    e.compoundShapeURL = streetCollision;
+                                    e.compoundShapeURL = 'atp:' + streetPath;
                                 } else { delete e.compoundShapeURL; }
                             }
                         });
@@ -208,6 +264,7 @@
         } catch (e) { say('Startup failed: ' + (e.message || e)); }
     };
     this.unload = function () {
+        pendingStreet = null;
         closed = true;
         if (connected) {
             Entities.mousePressOnEntity.disconnect(click);

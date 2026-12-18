@@ -44,14 +44,14 @@ test('start support, short Space press, rocket fallback and cleanup',()=>{
 test('console loads all four real courses with static road geometry',()=>{
     const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
     const root=path.join(__dirname,'../improvements-test');
-    const tracks=['school-new','street','toy','space'].map(file=>({file:file+'.json'}));
-    let click, manifest;
+    const tracks=['school-new','street','toy','space'].map(file=>({id:file+'.json',file:file+'.json'}));
+    let click, manifest, built;
     const signal={connect(){}};
     const context={print(){},Entities:{mousePressOnEntity:{connect(fn){click=fn;}}},MyAvatar:{},Camera:{},
         Controller:{keyPressEvent:signal},Quat:{},Uuid:{},SoundCache:{},Audio:{},Window:{},
         Script:{update:signal,setTimeout(){},clearTimeout(){},require(url){
             if(url.includes('catalog.js'))return {make:()=>({tracks})};
-            if(url.includes('session.js'))return class {constructor(env,catalog,m){manifest=m;} checkAPI(){} removeTrack(){}};
+            if(url.includes('session.js'))return class {constructor(env,catalog,m){manifest=m;} checkAPI(){} removeTrack(){} build(index){built=index;}};
             return {};
         }},
         XMLHttpRequest:class {
@@ -69,6 +69,25 @@ test('console loads all four real courses with static road geometry',()=>{
     Object.assign(context.Entities,{findEntities:()=>Object.keys(objects),
         getEntityProperties:id=>objects[id],deleteEntity:id=>deleted.push(id)});
     click('button');assert.deepEqual(deleted,['old']);
+    const street=tracks[1].data.entities.find(e=>/streetrtrack/.test(e.modelURL));
+    const mapping=street.compoundShapeURL.slice(4);
+    const expected=path.basename(mapping,'.collision');
+    objects.button.userData='{"tcarsConsoleButton":"TRACK_02"}';
+    let stored='',uploads=0,now=Date.now();
+    context.Date={now:()=>now+=500};
+    context.Entities.canWriteAssets=()=>true;
+    context.Assets={
+        getMapping(key,cb){assert.equal(key,mapping);cb(stored?null:'missing',stored);},
+        putAsset({data},cb){uploads++;cb(null,{hash:require('node:crypto').createHash('sha256').update(data).digest('hex')});},
+        setMapping(key,hash,cb){assert.equal(key,mapping);stored=hash;cb(null);}
+    };
+    context.XMLHttpRequest=class {
+        open(method,url){this.url=url;}
+        send(){this.status=200;this.readyState=4;this.response=fs.readFileSync(path.join(root,this.url.split('/improvements-test/')[1]));this.onreadystatechange();}
+    };
+    click('button');assert.equal(stored,expected);assert.equal(built,1);
+    built=null;click('button');assert.equal(uploads,1);assert.equal(built,1);
+    stored='wrong';built=null;click('button');assert.equal(built,null);assert.equal(uploads,1);
     const room=tracks[0].data.entities;
     const tops=room.filter(e=>e.name==='Classroom desktop');
     assert.equal(tops.length,6);
@@ -86,11 +105,11 @@ test('console loads all four real courses with static road geometry',()=>{
         const base='https://judasshuffle.github.io/tcars/improvements-test/';
         const session=new Session(fixture().env,{tracks},manifest,base,()=>{});
         const [model]=C.importEntities({entities:[road]},{position:C.ZERO,origin:C.ZERO,rotation:C.IDENTITY},url=>session.asset(url));
-        assert.equal(model.compoundShapeURL,base+road.compoundShapeURL);
+        assert.equal(model.compoundShapeURL,road.compoundShapeURL);
         assert(!model.dynamic && !model.collisionless);
-        const data=fs.readFileSync(path.join(root,road.compoundShapeURL));
+        const data=fs.readFileSync(path.join(root,road.compoundShapeURL.slice('atp:/tcars/'.length)));
         const hash=require('node:crypto').createHash('sha256').update(data).digest('hex');
-        assert.equal(road.compoundShapeURL,'assets/'+hash+'.collision');
+        assert.equal(road.compoundShapeURL,'atp:/tcars/assets/'+hash+'.collision');
         assert.equal(data.toString('ascii',0,4),'DRCM');
         assert.equal(data.readUInt32LE(4),1);
         const n=data.readUInt32LE(12),t=data.readUInt32LE(16);
