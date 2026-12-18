@@ -45,12 +45,13 @@ test('console loads all four real courses with static road geometry',()=>{
     const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
     const root=path.join(__dirname,'../improvements-test');
     const tracks=['school-new','street','toy','space'].map(file=>({file:file+'.json'}));
+    let click;
     const signal={connect(){}};
-    const context={print(){},Entities:{mousePressOnEntity:signal},MyAvatar:{},Camera:{},
+    const context={print(){},Entities:{mousePressOnEntity:{connect(fn){click=fn;}}},MyAvatar:{},Camera:{},
         Controller:{keyPressEvent:signal},Quat:{},Uuid:{},SoundCache:{},Audio:{},Window:{},
         Script:{update:signal,setTimeout(){},clearTimeout(){},require(url){
             if(url.includes('catalog.js'))return {make:()=>({tracks})};
-            if(url.includes('session.js'))return class {checkAPI(){}};
+            if(url.includes('session.js'))return class {checkAPI(){} removeTrack(){}};
             return {};
         }},
         XMLHttpRequest:class {
@@ -59,6 +60,15 @@ test('console loads all four real courses with static road geometry',()=>{
         }};
     const consoleScript=fs.readFileSync(path.join(__dirname,'../console-buttons-test/console-game-return-cleanup-v4.js'),'utf8');
     const instance={};vm.runInNewContext(consoleScript,context).call(instance);instance.preload('console');
+    const deleted=[];
+    const tag={owner:'test',version:1,kind:'track',session:'test/1797592707258/0.9960834731183987'};
+    const entity=t=>({name:'TCARS / Desk',userData:JSON.stringify({tcars:t})});
+    const objects={console:{position:{x:10263.355,y:10776.533,z:10015.088}},
+        button:{parentID:'console',userData:'{"tcarsConsoleButton":"CLEANUP"}'},
+        old:entity(tag),active:entity({...tag,session:'test/current'}),car:entity({...tag,kind:'car'})};
+    Object.assign(context.Entities,{findEntities:()=>Object.keys(objects),
+        getEntityProperties:id=>objects[id],deleteEntity:id=>deleted.push(id)});
+    click('button');assert.deepEqual(deleted,['old']);
     const room=tracks[0].data.entities;
     const tops=room.filter(e=>e.name==='Classroom desktop');
     assert.equal(tops.length,6);
@@ -74,4 +84,14 @@ test('console loads all four real courses with static road geometry',()=>{
         const road=track.data.entities.find(e=>/\/(justclassroom|streetrtrack|toytrackoct|spacetrack)\.fbx$/i.test(e.modelURL));
         assert.equal(road.shapeType,'static-mesh');assert(!road.compoundShapeURL);
     });
+});
+
+test('replacement track stays level and only active sessions renew short leases',()=>{
+    const {s,env,entities,drain}=fixture();
+    s.build(0);drain();const y=s.track.frame.position.y;
+    env.Entities.findRayIntersection=()=>({intersects:true,distance:2,intersection:{y:y-1.24}});
+    s.build(0);drain();assert.equal(s.track.frame.position.y,y);
+    const piece=entities[s.track.ids[0]];
+    assert.equal(piece.lifetime,180);piece.age=31;s.update(31);
+    assert.equal(piece.lifetime,211);
 });

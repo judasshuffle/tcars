@@ -32,6 +32,25 @@
         x.open('GET', ROOT + path, true);
         x.send();
     }
+    // One-time recovery for the disconnected Classroom build verified in the
+    // Dec 18 snapshot. Match its exact launch timestamp and nonce, never a
+    // player name or proximity alone. No avatar identifier is published.
+    function clearAbandonedClassroom() {
+        var centre = Entities.getEntityProperties(consoleID, ['position']).position;
+        if (!centre || Math.abs(centre.x-10263.355)>1 || Math.abs(centre.y-10776.533)>1 ||
+                Math.abs(centre.z-10015.088)>1) { return; }
+        var count = 0;
+        Entities.findEntities(centre, 350).forEach(function (id) {
+            var p = Entities.getEntityProperties(id, ['name','userData']), tag;
+            if (!/^TCARS \/ /.test(p.name || '')) { return; }
+            try { tag = JSON.parse(p.userData || '{}').tcars; } catch (ignore) { return; }
+            if (!tag || tag.kind !== 'track' || tag.version !== 1 ||
+                    tag.session !== tag.owner + '/1797592707258/0.9960834731183987') { return; }
+            Entities.deleteEntity(id);
+            count++;
+        });
+        if (count) { log('Requested removal of ' + count + ' abandoned Classroom pieces.'); }
+    }
     function action(mark) {
         if (!ready || !session) { say('Still loading track data; try again. ' + failed.join('; ')); return; }
         try {
@@ -56,9 +75,11 @@
                     if (catalog.tracks[t].id === trackIds[n]) { trackIndex = t; break; }
                 }
                 if (trackIndex < 0) { throw new Error('Track unavailable: ' + trackIds[n]); }
+                clearAbandonedClassroom();
                 session.build(trackIndex);
             } else if (mark === 'CLEANUP') {
                 session.removeTrack();
+                clearAbandonedClassroom();
                 say('Your TCARS car and track cleaned up. Other players are untouched.');
             }
         } catch (e) { say('Action failed: ' + (e.message || e)); }
@@ -115,7 +136,7 @@
         if (connected) { return; }
         try {
             var Catalog = Script.require(ROOT + 'darkride/catalog.js');
-            var Session = Script.require(ROOT + 'darkride/session.js?v=6');
+            var Session = Script.require(ROOT + 'darkride/session.js?v=7');
             var originals = Script.require(ROOT + 'modules/vehicles.js');
             var tracks = Script.require(ROOT + 'modules/tracks.js');
             catalog = Catalog.make(originals, tracks);
@@ -134,7 +155,7 @@
                 remaining--;
                 if (remaining === 0) {
                     ready = failed.length === 0;
-                    say(ready ? 'Console v6 ready: 5 cars, 4 tracks; TRACK 5 reserved.' :
+                    say(ready ? 'Console v7 ready: 5 cars, 4 tracks; TRACK 5 reserved.' :
                         'Some data failed to load: ' + failed.join('; '));
                 }
             }

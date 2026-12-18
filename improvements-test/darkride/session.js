@@ -35,7 +35,7 @@ Session.prototype.checkRez=function(){
 Session.prototype.add=function(properties,kind,list){
     var p=C.copy(properties);p.name='TCARS / '+(p.name || kind);
     p.userData=JSON.stringify({tcars:{version:1,session:this.token,owner:String(this.env.MyAvatar.sessionUUID),kind:kind}});
-    p.lifetime=kind==='projectile'?5:7200;p.grab={grabbable:false};
+    p.lifetime=kind==='projectile'?5:180;p.grab={grabbable:false};
     var id=this.env.Entities.addEntity(p,'domain');
     if(!id || String(id)===String(this.env.Uuid.NULL)){throw new Error('Entity creation failed. Check domain rez permissions.');}
     this.owned[id]=kind;if(list){list.push(id);}return id;
@@ -63,7 +63,10 @@ Session.prototype.build=function(index){
     if(this.seated){throw new Error('Exit the car before building a track.');}
     this.checkAPI();this.checkRez();
     var track=this.catalog.tracks[index];if(!track || !track.data){throw new Error('Track data is not loaded.');}
-    var pose=this.front(12), frame=C.trackFrame(track,pose.position,pose.rotation), self=this;
+    var pose=this.front(12);
+    // Do not anchor a replacement course to the previous desktop.
+    if(this.track && this.track.frame){pose.position.y=this.track.frame.position.y;}
+    var frame=C.trackFrame(track,pose.position,pose.rotation), self=this;
     pose.rotation=C.quat(frame.rotation,track.startOrientation || C.IDENTITY);
     // Preflight ALL geometry before touching the current track.
     var props=C.importEntities(track.data,frame,function(url){return self.asset(url);});
@@ -247,12 +250,12 @@ Session.prototype.update=function(dt){
         if(visible===loaded){e.editEntity(id,{visible:!loaded});}
     });
     this.accumulator+=dt;this.lease+=dt;this.fireCooldown=Math.max(0,this.fireCooldown-dt);
-    if(this.lease>60){
+    if(this.lease>30){
         this.lease=0;var self=this;
         Object.keys(this.owned).forEach(function(id){
             if(self.owned[id]==='projectile'){if(!self.isOwned(id)){delete self.owned[id];}return;}
             if(self.isOwned(id)){
-            var p=self.env.Entities.getEntityProperties(id,['age']);self.env.Entities.editEntity(id,{lifetime:(p.age || 0)+7200});
+            var p=self.env.Entities.getEntityProperties(id,['age']);self.env.Entities.editEntity(id,{lifetime:(p.age || 0)+180});
         }});
     }
     if(this.car && !this.isOwned(this.car.id)){this.exit();this.removeIDs(this.car.ids);this.car=null;this.say('Vehicle was removed externally. Spawn another.');}
