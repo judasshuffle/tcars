@@ -105,6 +105,13 @@ Session.prototype.spawn=function(index){
     pose.position.y+=def.rideHeight+0.15;
     var ids=[],self=this,id,bodyURL=def.modelURL?this.asset(def.modelURL):null;
     try{
+        // A visual ray hit can precede native mesh registration. Support the wheels
+        // at the start while Jolt cooks the road; remove with this car.
+        if(this.track){
+            this.add({type:'Box',name:'Start support',visible:false,dynamic:false,collisionless:false,
+                position:{x:pose.position.x,y:ground.intersection.y-0.27,z:pose.position.z},
+                rotation:C.level(pose.rotation),dimensions:{x:def.dimensions.x+1,y:0.5,z:def.dimensions.z+1}},'car',ids);
+        }
         id=this.add({type:'Box',name:def.name,position:pose.position,rotation:pose.rotation,dimensions:def.dimensions,
             color:def.color,visible:!bodyURL,dynamic:true,collisionless:false,gravity:{x:0,y:-9.8,z:0},
             damping:0.02,angularDamping:0.1,friction:0.6,restitution:0,vehicle:C.copy(def.spec)},'car',ids);
@@ -207,7 +214,7 @@ Session.prototype.fire=function(p){
     if(!this.seated || !this.car || this.fireCooldown>0){return;}
     this.fireCooldown=0.5;
     var id=this.add({type:'Box',name:'Projectile',dimensions:{x:1.25,y:1.45,z:2.56},
-        color:{red:255,green:150,blue:35},visible:false,shapeType:'sphere',density:8000,
+        color:{red:255,green:150,blue:35},visible:true,shapeType:'sphere',density:8000,
         dynamic:true,collisionless:false,gravity:C.ZERO,
         position:C.add(p.position,C.rotate(p.rotation,{x:0,y:0,z:-7})),rotation:p.rotation,
         velocity:C.add(p.velocity,C.rotate(p.rotation,{x:0,y:0,z:-10})),
@@ -215,7 +222,7 @@ Session.prototype.fire=function(p){
     // Keep the existing physical cube; swap only its visible appearance after the FBX loads.
     try{
         this.projectileModels[id]=this.add({type:'Model',name:'Original rocket',parentID:id,
-            modelURL:'https://hifi-external.s3.amazonaws.com/tcars/models/rockett.fbx',
+            modelURL:this.rootURL+'assets/rockett.fbx',
             localPosition:C.ZERO,localRotation:{x:Math.SQRT1_2,y:0,z:0,w:-Math.SQRT1_2},
             dimensions:{x:1.25,y:2.56,z:1.45},dynamic:false,collisionless:true},'projectile');
     }catch(error){this.env.print('[TCARS] Rocket unavailable; keeping cube.');}
@@ -237,7 +244,7 @@ Session.prototype.update=function(dt){
         var model=self.projectileModels[id], e=self.env.Entities;
         var loaded=self.isOwned(model) && typeof e.isLoaded==='function' && e.isLoaded(model);
         var visible=e.getEntityProperties(id,['visible']).visible;
-        /* Rocket test: cube stays invisible. */
+        if(visible===loaded){e.editEntity(id,{visible:!loaded});}
     });
     this.accumulator+=dt;this.lease+=dt;this.fireCooldown=Math.max(0,this.fireCooldown-dt);
     if(this.lease>60){
@@ -261,9 +268,10 @@ Session.prototype.update=function(dt){
         // Tablet focus/chat must never leave a latched throttle. Qt keyboard values are read every frame.
         var focused=!this.env.Window || this.env.Window.hasFocus();
         var paused=this.inputPaused || !focused;
+        var firePressed=this.keys.fire;this.keys.fire=false;
         var input=paused?{throttle:0,steering:0,brake:1,handBrake:1}:C.controls(forward,steer,val('Shift')>0.5?1:0,p.velocity,p.rotation);
         if(this.env.Entities.setVehicleControls(this.car.id,input)===false){this.exit();this.say('Native vehicle controls rejected this entity.');return;}
-        if(!paused && val('Space')>0.5){
+        if(!paused && (firePressed || val('Space')>0.5)){
             try{this.fire(p);}catch(error){this.say('Cannot fire: '+error.message);}
         }
         var speed=C.length(p.velocity);this.car.speed=speed*3.6;

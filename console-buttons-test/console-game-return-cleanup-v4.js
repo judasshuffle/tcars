@@ -94,7 +94,8 @@
         if (!session || !session.seated || !event || event.isAutoRepeat || event.isAlt || event.isControl) { return; }
         var k = String(event.text || '').toLowerCase();
         try {
-            if (k === 'f') { exitToConsole(); }
+            if (k === ' ' || k === 'space' || event.key === 32) { session.keys.fire = true; }
+            else if (k === 'f') { exitToConsole(); }
             else if (k === 'r') { session.reset(false); }
             else if (k === 't') { session.reset(true); }
         } catch (e) { say('Key failed: ' + e.message); }
@@ -113,7 +114,7 @@
         if (connected) { return; }
         try {
             var Catalog = Script.require(ROOT + 'darkride/catalog.js');
-            var Session = Script.require(ROOT + 'darkride/session.js');
+            var Session = Script.require(ROOT + 'darkride/session.js?v=5');
             var originals = Script.require(ROOT + 'modules/vehicles.js');
             var tracks = Script.require(ROOT + 'modules/tracks.js');
             catalog = Catalog.make(originals, tracks);
@@ -144,7 +145,15 @@
             catalog.tracks.forEach(function (track) {
                 loadJSON('trackzones/' + track.file, function (error, data) {
                     if (error) { failed.push(error); }
-                    else { if (track.file === 'space.json') { data.entities = data.entities.filter(function (e) { return !(e.modelURL && /\/cars\/spaceship\.fbx(?:\?|$)/i.test(e.modelURL)); }); } track.data = data; }
+                    else {
+                        // Use the same triangles for driving and picking, not the legacy OBJ hulls.
+                        data.entities.forEach(function (e) {
+                            if (/\/(streetrtrack|toytrackoct|spacetrack)\.fbx(?:\?|$)/i.test(e.modelURL || '')) {
+                                e.shapeType = 'static-mesh';
+                                delete e.compoundShapeURL;
+                            }
+                        });
+                        if (track.file === 'space.json') { data.entities = data.entities.filter(function (e) { return !(e.modelURL && /\/cars\/spaceship\.fbx(?:\?|$)/i.test(e.modelURL)); }); } track.data = data; }
                     completed();
                 });
             });
