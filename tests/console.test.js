@@ -45,13 +45,13 @@ test('console loads all four real courses with static road geometry',()=>{
     const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
     const root=path.join(__dirname,'../improvements-test');
     const tracks=['school-new','street','toy','space'].map(file=>({file:file+'.json'}));
-    let click;
+    let click, manifest;
     const signal={connect(){}};
     const context={print(){},Entities:{mousePressOnEntity:{connect(fn){click=fn;}}},MyAvatar:{},Camera:{},
         Controller:{keyPressEvent:signal},Quat:{},Uuid:{},SoundCache:{},Audio:{},Window:{},
         Script:{update:signal,setTimeout(){},clearTimeout(){},require(url){
             if(url.includes('catalog.js'))return {make:()=>({tracks})};
-            if(url.includes('session.js'))return class {checkAPI(){} removeTrack(){}};
+            if(url.includes('session.js'))return class {constructor(env,catalog,m){manifest=m;} checkAPI(){} removeTrack(){}};
             return {};
         }},
         XMLHttpRequest:class {
@@ -82,7 +82,43 @@ test('console loads all four real courses with static road geometry',()=>{
     assert(room.filter(e=>/\/ruler\.fbx$/i.test(e.modelURL)).every(e=>e.shapeType==='box'));
     tracks.forEach(track=>{
         const road=track.data.entities.find(e=>/\/(justclassroom|streetrtrack|toytrackoct|spacetrack)\.fbx$/i.test(e.modelURL));
-        assert.equal(road.shapeType,'static-mesh');assert(!road.compoundShapeURL);
+        assert.equal(road.shapeType,'static-mesh');if(track.file!=='street.json'){assert(!road.compoundShapeURL);return;}
+        const base='https://judasshuffle.github.io/tcars/improvements-test/';
+        const session=new Session(fixture().env,{tracks},manifest,base,()=>{});
+        const [model]=C.importEntities({entities:[road]},{position:C.ZERO,origin:C.ZERO,rotation:C.IDENTITY},url=>session.asset(url));
+        assert.equal(model.compoundShapeURL,base+road.compoundShapeURL);
+        assert(!model.dynamic && !model.collisionless);
+        const data=fs.readFileSync(path.join(root,road.compoundShapeURL));
+        const hash=require('node:crypto').createHash('sha256').update(data).digest('hex');
+        assert.equal(road.compoundShapeURL,'assets/'+hash+'.collision');
+        assert.equal(data.toString('ascii',0,4),'DRCM');
+        assert.equal(data.readUInt32LE(4),1);
+        const n=data.readUInt32LE(12),t=data.readUInt32LE(16);
+        assert(t>0 && t<=200000 && n>=3 && n<=3*t);
+        assert.equal(data.length,72+12*(n+t));
+        const points=Array.from({length:n},(_,i)=>['x','y','z'].map((k,j)=>{
+            const v=data.readFloatLE(72+i*12+j*4);
+            assert(v>=0 && v<=1);
+            return road.localPosition[k]+(v-0.5)*road.dimensions[k];
+        }));
+        // Probe the saved starting grid and the four Blues wheel positions.
+        const probes=[[0,0],[-0.93,-1.85],[0.93,-1.85],[-0.93,1.85],[0.93,1.85]];
+        const hits=probes.map(()=>[]);
+        for(let i=0;i<t;i++){
+            const ids=[0,1,2].map(j=>data.readUInt32LE(72+12*(n+i)+4*j));
+            assert(ids.every(id=>id<n) && new Set(ids).size===3);
+            const [a,b,c]=ids.map(id=>points[id]);
+            const bx=b[0]-a[0],bz=b[2]-a[2],cx=c[0]-a[0],cz=c[2]-a[2];
+            const det=bx*cz-bz*cx;
+            if(det>=-1e-9)continue; // upward road faces only
+            probes.forEach(([dx,dz],j)=>{
+                const x=-66.80615+dx-a[0],z=-12.42627+dz-a[2];
+                const u=(x*cz-z*cx)/det,v=(z*bx-x*bz)/det;
+                if(u>=0 && v>=0 && u+v<=1)hits[j].push(a[1]+u*(b[1]-a[1])+v*(c[1]-a[1]));
+            });
+        }
+
+        assert(hits.every(h=>h.some(y=>Math.abs(y+146.575)<0.05)));
     });
 });
 

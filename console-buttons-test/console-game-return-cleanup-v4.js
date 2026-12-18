@@ -3,6 +3,7 @@
 (function () {
     'use strict';
     var ROOT = 'https://judasshuffle.github.io/tcars/improvements-test/';
+    var streetCollision = 'assets/62d27bf50e3bc48a45400d6c4ab5f56c7ca229a9996497d523e11a8dccd9d68b.collision';
     var consoleID = null, session = null, catalog = null, ready = false, closed = false;
     var requests = [], lastHit = 0, failed = [], connected = false;
     var returnPose = null; // Capture the safe spot beside the console before entering a car.
@@ -155,13 +156,16 @@
                 remaining--;
                 if (remaining === 0) {
                     ready = failed.length === 0;
-                    say(ready ? 'Console v7 ready: 5 cars, 4 tracks; TRACK 5 reserved.' :
+                    say(ready ? 'Console v8 ready: 5 cars, 4 tracks; TRACK 5 reserved.' :
                         'Some data failed to load: ' + failed.join('; '));
                 }
             }
             loadJSON('assets/manifest.json', function (error, data) {
                 if (error) { failed.push(error); }
-                else { manifest.assets = data.assets || {}; }
+                else {
+                    manifest.assets = data.assets || {};
+                    manifest.assets[streetCollision] = {available:true, path:streetCollision};
+                }
                 completed();
             });
             catalog.tracks.forEach(function (track) {
@@ -187,7 +191,9 @@
                         data.entities.forEach(function (e) {
                             if (/\/(streetrtrack|toytrackoct|spacetrack)\.fbx(?:\?|$)/i.test(e.modelURL || '')) {
                                 e.shapeType = 'static-mesh';
-                                delete e.compoundShapeURL;
+                                if (track.file === 'street.json') {
+                                    e.compoundShapeURL = streetCollision;
+                                } else { delete e.compoundShapeURL; }
                             }
                         });
                         if (track.file === 'space.json') { data.entities = data.entities.filter(function (e) { return !(e.modelURL && /\/cars\/spaceship\.fbx(?:\?|$)/i.test(e.modelURL)); }); } track.data = data; }
