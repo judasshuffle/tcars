@@ -213,12 +213,12 @@ Session.prototype.reset=function(toStart){
 Session.prototype.fire=function(p){
     if(!this.seated || !this.car || this.fireCooldown>0){return;}
     this.fireCooldown=0.5;
-    var id=this.add({type:'Box',name:'Projectile',dimensions:{x:1.25,y:1.45,z:2.56},
-        color:{red:255,green:150,blue:35},visible:true,shapeType:'sphere',density:8000,
+    var id=this.add({type:'Box',name:'Projectile',dimensions:{x:0.45,y:0.45,z:1.6},
+        color:{red:255,green:150,blue:35},visible:true,shapeType:'sphere',density:40,restitution:0,
         dynamic:true,collisionless:false,gravity:C.ZERO,
-        position:C.add(p.position,C.rotate(p.rotation,{x:0,y:0,z:-7})),rotation:p.rotation,
-        velocity:C.add(p.velocity,C.rotate(p.rotation,{x:0,y:0,z:-10})),
-        angularVelocity:C.rotate(p.rotation,{x:0,y:0,z:20}),damping:0,angularDamping:0},'projectile');
+        position:C.add(p.position,C.rotate(p.rotation,{x:0,y:0.8,z:-(this.car.definition.dimensions.z/2+2)})),rotation:p.rotation,
+        velocity:C.add(p.velocity,C.rotate(p.rotation,{x:0,y:0,z:-25})),
+        angularVelocity:C.ZERO,damping:0,angularDamping:0},'projectile');
     // Keep the existing physical cube; swap only its visible appearance after the FBX loads.
     try{
         this.projectileModels[id]=this.add({type:'Model',name:'Original rocket',parentID:id,

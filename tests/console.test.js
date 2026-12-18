@@ -32,6 +32,9 @@ test('start support, short Space press, rocket fallback and cleanup',()=>{
     s.keys.fire=true;s.update(0.02);
     const shot=Object.values(entities).find(e=>e.name==='TCARS / Projectile');
     assert.equal(shot.visible,true);
+    assert(shot.density*shot.dimensions.x*shot.dimensions.y*shot.dimensions.z<15);
+    assert(shot.position.y>entities[s.car.id].position.y);
+    assert.deepEqual(shot.angularVelocity,C.ZERO);
     assert(entities[s.projectileModels[shot.id]].modelURL.endsWith('/assets/rockett.fbx'));
     env.Entities.isLoaded=()=>true;s.update(0.02);
     assert.equal(shot.visible,false);
@@ -56,6 +59,17 @@ test('console loads all four real courses with static road geometry',()=>{
         }};
     const consoleScript=fs.readFileSync(path.join(__dirname,'../console-buttons-test/console-game-return-cleanup-v4.js'),'utf8');
     const instance={};vm.runInNewContext(consoleScript,context).call(instance);instance.preload('console');
+    const room=tracks[0].data.entities;
+    const tops=room.filter(e=>e.name==='Classroom desktop');
+    assert.equal(tops.length,6);
+    const imported=C.importEntities(tracks[0].data,{position:C.ZERO,origin:C.ZERO,rotation:C.IDENTITY},url=>url);
+    const decks=imported.filter(e=>e.name==='Classroom desktop');
+    assert.equal(decks.length,6);
+    decks.forEach(e=>{
+        assert.equal(e.type,'Box');assert(!e.dynamic && !e.visible && !e.collisionless);
+        assert(Math.abs(e.position.y+e.dimensions.y/2+17.658)<0.01);
+    });
+    assert(room.filter(e=>/\/ruler\.fbx$/i.test(e.modelURL)).every(e=>e.shapeType==='box'));
     tracks.forEach(track=>{
         const road=track.data.entities.find(e=>/\/(justclassroom|streetrtrack|toytrackoct|spacetrack)\.fbx$/i.test(e.modelURL));
         assert.equal(road.shapeType,'static-mesh');assert(!road.compoundShapeURL);

@@ -36,6 +36,7 @@
         if (!ready || !session) { say('Still loading track data; try again. ' + failed.join('; ')); return; }
         try {
             if (mark.indexOf('CAR_') === 0) {
+                if (!session.track || session.busy) { say('Build a track first and wait for it to finish.'); return; }
                 var id = carIds[Number(mark.slice(4)) - 1], carIndex = -1;
                 for (var c = 0; c < catalog.vehicles.length; c++) {
                     if (catalog.vehicles[c].id === id) { carIndex = c; break; }
@@ -114,7 +115,7 @@
         if (connected) { return; }
         try {
             var Catalog = Script.require(ROOT + 'darkride/catalog.js');
-            var Session = Script.require(ROOT + 'darkride/session.js?v=5');
+            var Session = Script.require(ROOT + 'darkride/session.js?v=6');
             var originals = Script.require(ROOT + 'modules/vehicles.js');
             var tracks = Script.require(ROOT + 'modules/tracks.js');
             catalog = Catalog.make(originals, tracks);
@@ -133,7 +134,7 @@
                 remaining--;
                 if (remaining === 0) {
                     ready = failed.length === 0;
-                    say(ready ? 'Console ready: 5 cars, 4 tracks; TRACK 5 reserved.' :
+                    say(ready ? 'Console v6 ready: 5 cars, 4 tracks; TRACK 5 reserved.' :
                         'Some data failed to load: ' + failed.join('; '));
                 }
             }
@@ -146,6 +147,21 @@
                 loadJSON('trackzones/' + track.file, function (error, data) {
                     if (error) { failed.push(error); }
                     else {
+                        if (track.file === 'school-new.json') {
+                            // The route runs across six horizontal desktops, not the room mesh.
+                            // Keep the space under each desk open and the gaps between desks intact.
+                            data.entities.forEach(function (e) {
+                                var d = e.dimensions, pos = e.localPosition;
+                                if (/\/desk\.fbx$/i.test(e.modelURL || '')) {
+                                    data.entities.push({type:'Box', name:'Classroom desktop', visible:false,
+                                        rotation:e.rotation, dimensions:{x:d.x,y:1,z:d.z},
+                                        localPosition:{x:pos.x,y:pos.y+d.y/2-0.5,z:pos.z}});
+                                } else if (/\/(ruler|book|openbook)\.fbx$/i.test(e.modelURL || '')) {
+                                    e.shapeType = 'box';
+                                    delete e.compoundShapeURL;
+                                }
+                            });
+                        }
                         // Use the same triangles for driving and picking, not the legacy OBJ hulls.
                         data.entities.forEach(function (e) {
                             if (/\/(streetrtrack|toytrackoct|spacetrack)\.fbx(?:\?|$)/i.test(e.modelURL || '')) {
